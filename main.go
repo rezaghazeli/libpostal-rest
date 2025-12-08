@@ -24,8 +24,17 @@ import (
 )
 
 type Request struct {
-	Query string   `json:"query"`
-	Langs []string `json:"langs"`
+	Query    string   `json:"query"`
+	Langs    []string `json:"langs"`
+	Language string   `json:"language"`
+	Country  string   `json:"country"`
+}
+
+func (r *Request) Parse(query string) []parser.ParsedComponent {
+	if r.Language != "" || r.Country != "" {
+		return parser.ParseAddressOptions(query, parser.ParserOptions{Language: r.Language, Country: r.Country})
+	}
+	return parser.ParseAddress(query)
 }
 
 var (
@@ -124,7 +133,7 @@ func main() {
 	log.Info().Msgf("setting log level to '%s'", logLevel)
 	zerolog.SetGlobalLevel(zLevel)
 	// Checking for flag to enable Prometheus metrics collection
-	promPort := os.Getenv("PROMETHEUS_PORT")
+	promPort = os.Getenv("PROMETHEUS_PORT")
 	if promPort == "" {
 		promPort = "9090"
 	}
@@ -145,8 +154,11 @@ func main() {
 	router := mux.NewRouter()
 	router.HandleFunc("/health", HealthHandler).Methods("GET")
 	router.HandleFunc("/expand", ExpandHandler).Methods("POST")
+	router.HandleFunc("/expand/batch", BatchExpandHandler).Methods("POST")
 	router.HandleFunc("/parser", ParserHandler).Methods("POST")
+	router.HandleFunc("/parser/batch", BatchParserHandler).Methods("POST")
 	router.HandleFunc("/expandparser", ExpandParserHandler).Methods("POST")
+	router.HandleFunc("/expandparser/batch", BatchExpandParserHandler).Methods("POST")
 
 	var promEndpoint *http.Server
 
@@ -269,7 +281,7 @@ func ParserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	parsed := parser.ParseAddress(req.Query)
+	parsed := req.Parse(req.Query)
 	parseThing, err := json.Marshal(parsed)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to marshal parsed address")
@@ -304,7 +316,7 @@ func ExpandParserHandler(w http.ResponseWriter, r *http.Request) {
 	expansionsParsed := []map[string]interface{}{{
 		"type":   "query",
 		"data":   inputQuery,
-		"parsed": parser.ParseAddress(inputQuery),
+		"parsed": req.Parse(inputQuery),
 	}}
 
 	var expansions []string = nil
@@ -320,11 +332,151 @@ func ExpandParserHandler(w http.ResponseWriter, r *http.Request) {
 		expansionsParsed = append(expansionsParsed, map[string]interface{}{
 			"type":   "expansion",
 			"data":   elem,
-			"parsed": parser.ParseAddress(elem),
+			"parsed": req.Parse(elem),
 		})
 	}
 
 	expansionParserThing, err := json.Marshal(expansionsParsed)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to marshal expansion parser result")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	counterInc(expandParseRequestCtr)
+	w.WriteHeader(http.StatusOK)
+	w.Write(expansionParserThing)
+}
+
+func BatchExpandHandler(w http.ResponseWriter, r *http.Request) {
+	log.Debug().Msg("Handling '/expand/batch' request")
+	defer endTrace(startTrace(expandLatencyHist))
+	w.Header().Set("Content-Type", "application/json")
+
+	var reqs []Request
+
+	q, err := io.ReadAll(r.Body)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to read request body")
+		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		return
+	}
+	if err := json.Unmarshal(q, &reqs); err != nil {
+		log.Error().Err(err).Msg("Failed to unmarshal request")
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	results := make([][]string, len(reqs))
+
+	for i, req := range reqs {
+		var expansions []string
+		if len(req.Langs) > 0 {
+			options := expand.GetDefaultExpansionOptions()
+			options.Languages = req.Langs
+			expansions = expand.ExpandAddressOptions(req.Query, options)
+		} else {
+			expansions = expand.ExpandAddress(req.Query)
+		}
+		results[i] = expansions
+	}
+	counterInc(expandRequestCtr)
+
+	expansionThing, err := json.Marshal(results)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to marshal expansions")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	w.Write(expansionThing)
+}
+
+func BatchParserHandler(w http.ResponseWriter, r *http.Request) {
+	log.Debug().Msg("Handling '/parser/batch' request")
+	defer endTrace(startTrace(parseLatencyHist))
+	w.Header().Set("Content-Type", "application/json")
+
+	var reqs []Request
+
+	q, err := io.ReadAll(r.Body)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to read request body")
+		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		return
+	}
+	if err := json.Unmarshal(q, &reqs); err != nil {
+		log.Error().Err(err).Msg("Failed to unmarshal request")
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	results := make([]interface{}, len(reqs))
+
+	for i, req := range reqs {
+		parsed := req.Parse(req.Query)
+		results[i] = parsed
+	}
+
+	parseThing, err := json.Marshal(results)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to marshal parsed address")
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	counterInc(parseRequestCtr)
+	w.WriteHeader(http.StatusOK)
+	w.Write(parseThing)
+}
+
+func BatchExpandParserHandler(w http.ResponseWriter, r *http.Request) {
+	log.Debug().Msg("Handling '/expandparser/batch' request")
+	defer endTrace(startTrace(expandParseLatencyHist))
+	w.Header().Set("Content-Type", "application/json")
+
+	var reqs []Request
+
+	q, err := io.ReadAll(r.Body)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to read request body")
+		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		return
+	}
+	if err := json.Unmarshal(q, &reqs); err != nil {
+		log.Error().Err(err).Msg("Failed to unmarshal request")
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	results := make([][]map[string]interface{}, len(reqs))
+
+	for i, req := range reqs {
+		inputQuery := req.Query
+		expansionsParsed := []map[string]interface{}{{
+			"type":   "query",
+			"data":   inputQuery,
+			"parsed": req.Parse(inputQuery),
+		}}
+
+		var expansions []string = nil
+		if len(req.Langs) > 0 {
+			options := expand.GetDefaultExpansionOptions()
+			options.Languages = req.Langs
+			expansions = expand.ExpandAddressOptions(req.Query, options)
+		} else {
+			expansions = expand.ExpandAddress(req.Query)
+		}
+
+		for _, elem := range expansions {
+			expansionsParsed = append(expansionsParsed, map[string]interface{}{
+				"type":   "expansion",
+				"data":   elem,
+				"parsed": req.Parse(elem),
+			})
+		}
+		results[i] = expansionsParsed
+	}
+
+	expansionParserThing, err := json.Marshal(results)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to marshal expansion parser result")
 		http.Error(w, "Internal server error", http.StatusInternalServerError)

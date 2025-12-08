@@ -1,329 +1,271 @@
 # Libpostal REST
 
-## Build
+A RESTful API wrapper for [libpostal](https://github.com/openvenues/libpostal), a C library for parsing and normalizing street addresses around the world.
 
-Go 1.23+ required.
+> **Fork Notice**: This project is a fork of [johnlonganecker/libpostal-rest](https://github.com/johnlonganecker/libpostal-rest) with additional features and maintenance updates.
 
-```
-go build .
-ls ./libpostal-rest
-```
+## ✨ New Features (Fork Enhancements)
 
-## Running
+- **Batch Processing** – Process multiple addresses in a single API call.
+- **Updated Dependencies** – Brought up to date with newer Go and library versions.
+- **Parser Options** – Specify optional `language` and `country` hints for improved parsing accuracy.
 
-### Environment Variables
+## Prerequisites
 
-This service can be configured with the following environment variables:
+- Go 1.23+
+- [libpostal](https://github.com/openvenues/libpostal) C library installed
 
-`LISTEN_HOST` - hostname or IP address to listen on - default: 0.0.0.0 (all interfaces)
+## Build & Run
 
-`LISTEN_PORT` - port the server is listening on - default: 8080
+Build the binary and run:
 
-`LOG_LEVEL` - setting the global log level - default `info` (more on that further below)
+```bash
+# Build
+go build -o libpostal-rest .
 
-`LOG_STRUCTURED` - if set to `true`, the logger generates structured JSON log output, otherwise it will create "pretty" output - default: `false`
-
-`PROMETHEUS_ENABLED` - set to `true` enables Prometheus metrics collector and endpoint, 'false' or missing disables it - default: `false`
-
-`PROMETHEUS_PORT` - port number where Prometheus exposes the `/metrics` endpoint - default: 9090
-
-### Logging
-
-Logging has been implemented using [zerolog](https://github.com/rs/zerolog) which is a super-fast structured logger outputting JSON. However, `zerolog` also allows outputting non-structured ("pretty printed") log lines, which is the default setting. `zerolog` also supports different log levels which are as follows:
-
-* `panic`
-* `fatal`
-* `error`
-* `warn`
-* `info`
-* `debug`
-* `trace`
-
-For example, to change the default log level from `info` to `debug` one would set the following environment variable:
-```
-export LOG_LEVEL='debug'
+# Run
+./libpostal-rest
 ```
 
-> Please note, if the string set in the environment variable is not one of the valid ones listed above, the service will log a warning and used the default level `info`.
+Run directly without building:
 
-### Metrics Generation
-
-The service has been instrumented with the [Prometheus client library](https://github.com/prometheus/client_golang). By default metrics collection and the Prometheus endpoint is disabled. It can be enabled by setting the environment variable `PROMETHEUS_ENABLED` to `true`. Once enabled, the metrics can be scraped at the following endpoint:
-```
-http://<LISTEN_HOST>:<PROMETHEUS_PORT>/metrics
+```bash
+go run .
 ```
 
-The metrics endpoint exposes the default [golang metrics](https://github.com/prometheus/client_golang/blob/v1.12.2/prometheus/collectors/go_collector_latest.go#L25) as well as the following custom metrics of the service:
-* `libpostal_expand_reqs_total` - The total number of processed expand requests
-* `libpostal_expand_durations_historgram_ms` - Latency distributions of expand calls in milliseconds
-* `libpostal_parse_reqs_total` - The total number of processed parse requests
-* `libpostal_parse_durations_historgram_ms` - Latency distributions of parse calls in milliseconds
-* `libpostal_expandparse_reqs_total` - The total number of processed expandparse requests
-* `libpostal_expandparse_durations_historgram_ms` - Latency distributions of expandparse calls in milliseconds
+Examples with environment variables:
 
-## API Example
+```bash
+export LISTEN_HOST=0.0.0.0
+export LISTEN_PORT=8080
+export LOG_LEVEL=info
 
-Replace `<host>` with your host, e.g. `localhost`
+# build + run
+go build -o libpostal-rest .
+./libpostal-rest
 
-### Parser
-**Request**
-```
-curl -X POST -d '{"query": "100 main st buffalo ny"}' http://<host>:8080/parser
+# or run directly
+LISTEN_HOST=0.0.0.0 LISTEN_PORT=8080 LOG_LEVEL=info go run .
 ```
 
-**Response**
+## API Endpoints
+
+| Method | Endpoint              | Description                       |
+|--------|------------------------|-----------------------------------|
+| GET    | /health               | Health check                      |
+| POST   | /parser               | Parse single address              |
+| POST   | /parser/batch         | Parse multiple addresses          |
+| POST   | /expand               | Expand/normalize single address   |
+| POST   | /expand/batch         | Expand multiple addresses         |
+| POST   | /expandparser         | Expand and parse single address   |
+| POST   | /expandparser/batch   | Expand and parse multiple addresses |
+
+## Configuration
+
+| Variable           | Description                                             | Default   |
+|--------------------|---------------------------------------------------------|-----------|
+| LISTEN_HOST        | Hostname or IP to bind                                  | `0.0.0.0` |
+| LISTEN_PORT        | Port the server listens on                              | `8080`    |
+| LOG_LEVEL          | Global log level (`debug`, `info`, `warn`, `error`, `fatal`, `panic`) | `info`    |
+| LOG_STRUCTURED     | If `true`, output structured JSON logs                  | `false`   |
+| PROMETHEUS_ENABLED | Enable Prometheus metrics endpoint                      | `false`   |
+| PROMETHEUS_PORT    | Port for Prometheus metrics                             | `9090`    |
+
+---
+
+## API Usage
+
+### Parse Address `POST /parser`
+
+Parse an address into labeled components.
+
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"query":"100 main st buffalo ny"}' \
+  http://localhost:8080/parser
 ```
+
+**With language/country hints:**
+
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"query":"100 main st buffalo ny","language":"en","country":"us"}' \
+  http://localhost:8080/parser
+```
+
+**Response:**
+
+```json
 [
-  {
-    "label": "house_number",
-    "value": "100"
-  },
-  {
-    "label": "road",
-    "value": "main st"
-  },
-  {
-    "label": "city",
-    "value": "buffalo"
-  },
-  {
-    "label": "state",
-    "value": "ny"
-  }
+  { "label": "house_number", "value": "100" },
+  { "label": "road", "value": "main st" },
+  { "label": "city", "value": "buffalo" },
+  { "label": "state", "value": "ny" }
 ]
 ```
 
-### Expand without language options
-**Request**
+### Expand Address `POST /expand`
 
-```
-curl -X POST -d '{"query": "100 main st buffalo ny"}' http://<host>:8080/expand
+Normalize and expand an address into possible variations.
+
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"query":"100 main st buffalo ny"}' \
+  http://localhost:8080/expand
 ```
 
-**Response**
+**With language option:**
 
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"query":"100 main st buffalo ny","langs":["en"]}' \
+  http://localhost:8080/expand
 ```
+
+**Response:**
+
+```json
 [
   "100 main saint buffalo new york",
-  "100 main saint buffalo ny",
-  "100 main street buffalo new york",
   "100 main street buffalo ny"
 ]
 ```
 
-### Expand **with** language options
-**Request**
+### Expand and Parse `POST /expandparser`
 
-> **IMPORTANT NOTE:** if the `langs` array contains an invalid language specifier, e.g. `"xyz"`, the string will **not** be expanded for that specified language input and instead the original query string will be returned.
-
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"query":"100 main st buffalo ny"}' \
+  http://localhost:8080/expandparser
 ```
-curl -X POST -d "{\"query\": \"100 main st buffalo ny\", \"langs\": [\"de\"]}" http://<host>:8080/expand
-```
 
-**Response**
+**Response:**
 
-```
+```json
 [
-  ""100 main sankt buffalo ny""
+  {
+    "data": "100 main st buffalo ny",
+    "parsed": [
+      { "label": "house_number", "value": "100" },
+      { "label": "road", "value": "main st" },
+      { "label": "city", "value": "buffalo" },
+      { "label": "state", "value": "ny" }
+    ],
+    "type": "query"
+  },
+  {
+    "data": "100 main saint buffalo ny",
+    "parsed": [
+      { "label": "house_number", "value": "100" },
+      { "label": "road", "value": "main" },
+      { "label": "city", "value": "saint buffalo" },
+      { "label": "state", "value": "ny" }
+    ],
+    "type": "expansion"
+  },
+  {
+    "data": "100 main saint buffalo new york",
+    "parsed": [
+      { "label": "house_number", "value": "100" },
+      { "label": "road", "value": "main" },
+      { "label": "city", "value": "saint buffalo" },
+      { "label": "state", "value": "new york" }
+    ],
+    "type": "expansion"
+  },
+  {
+    "data": "100 main street buffalo ny",
+    "parsed": [
+      { "label": "house_number", "value": "100" },
+      { "label": "road", "value": "main street" },
+      { "label": "city", "value": "buffalo" },
+      { "label": "state", "value": "ny" }
+    ],
+    "type": "expansion"
+  },
+  {
+    "data": "100 main street buffalo new york",
+    "parsed": [
+      { "label": "house_number", "value": "100" },
+      { "label": "road", "value": "main street" },
+      { "label": "city", "value": "buffalo" },
+      { "label": "state", "value": "new york" }
+    ],
+    "type": "expansion"
+  }
 ]
 ```
 
-Incorrect language specified
+## Batch Processing
 
-**Request**
-```
-curl -X POST -d "{\"query\": \"100 main st buffalo ny\", \"langs\": [\"de\", \"xyz\"]}" http://<host>:8080/expand
-```
+Process multiple addresses in one request. All batch endpoints accept an array of request objects with the same shape as the single-request body (including optional `language`, `country`, `langs`, etc.).
 
-**Response**
+### Batch Parse `POST /parser/batch`
 
-```
-[
-    "100 main sankt buffalo ny",
-    "100 main st buffalo ny"
-]
-```
-
-### Expand and Parse without language option
-**Request**
-
-```
-curl -X POST -d '{"query": "100 main st buffalo ny"}' http://<host>:8080/expandparser
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '[
+        { "query": "100 main st buffalo ny" },
+        { "query": "781 Franklin Ave Brooklyn NY" }
+      ]' \
+  http://localhost:8080/parser/batch
 ```
 
-Original query is parsed and added with `"type": "query"`.
-All query expansions are parsed and added with `"type": "expansion"`
+### Batch Expand `POST /expand/batch`
 
-**Response**
-
-```
-[
-    {
-        "data": "100 main st buffalo ny",
-        "parsed": [
-            {
-                "label": "house_number",
-                "value": "100"
-            },
-            {
-                "label": "road",
-                "value": "main st"
-            },
-            {
-                "label": "city",
-                "value": "buffalo"
-            },
-            {
-                "label": "state",
-                "value": "ny"
-            }
-        ],
-        "type": "query"
-    },
-    {
-        "data": "100 main saint buffalo ny",
-        "parsed": [
-            {
-                "label": "house_number",
-                "value": "100"
-            },
-            {
-                "label": "road",
-                "value": "main"
-            },
-            {
-                "label": "city",
-                "value": "saint buffalo"
-            },
-            {
-                "label": "state",
-                "value": "ny"
-            }
-        ],
-        "type": "expansion"
-    },
-    {
-        "data": "100 main saint buffalo new york",
-        "parsed": [
-            {
-                "label": "house_number",
-                "value": "100"
-            },
-            {
-                "label": "road",
-                "value": "main"
-            },
-            {
-                "label": "city",
-                "value": "saint buffalo"
-            },
-            {
-                "label": "state",
-                "value": "new york"
-            }
-        ],
-        "type": "expansion"
-    },
-    {
-        "data": "100 main street buffalo ny",
-        "parsed": [
-            {
-                "label": "house_number",
-                "value": "100"
-            },
-            {
-                "label": "road",
-                "value": "main street"
-            },
-            {
-                "label": "city",
-                "value": "buffalo"
-            },
-            {
-                "label": "state",
-                "value": "ny"
-            }
-        ],
-        "type": "expansion"
-    },
-    {
-        "data": "100 main street buffalo new york",
-        "parsed": [
-            {
-                "label": "house_number",
-                "value": "100"
-            },
-            {
-                "label": "road",
-                "value": "main street"
-            },
-            {
-                "label": "city",
-                "value": "buffalo"
-            },
-            {
-                "label": "state",
-                "value": "new york"
-            }
-        ],
-        "type": "expansion"
-    }
-]
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '[
+        { "query": "100 main st buffalo ny" }
+      ]' \
+  http://localhost:8080/expand/batch
 ```
 
-### Expand and Parse **with** language option
-**Request**
-```
-curl -X POST -d "{\"query\": \"100 main st buffalo ny\", \"langs\": [\"fr\"]}" http://<host>:8080/expandparser
+### Batch Expand and Parse `POST /expandparser/batch`
+
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '[
+        { "query": "100 main st buffalo ny" }
+      ]' \
+  http://localhost:8080/expandparser/batch
 ```
 
-**Response**
+## Observability
+
+### Logging
+
+Logging has been implemented using [zerolog](https://github.com/rs/zerolog), a super-fast structured logger outputting JSON. However, `zerolog` also allows outputting non-structured ("pretty printed") log lines, which is the default setting. `zerolog` also supports different log levels which are as follows:
+
+- `panic`
+- `fatal`
+- `error`
+- `warn`
+- `info`
+- `debug`
+- `trace`
+
+For example, to change the default log level from `info` to `debug` one would set the following environment variable:
+
+```bash
+export LOG_LEVEL='debug'
+```
+
+> Please note, if the string set in the environment variable is not one of the valid ones listed above, the service will log a warning and use the default level `info`.
+
+### Metrics Generation
+
+The service has been instrumented with the [Prometheus client library](https://github.com/prometheus/client_golang). By default metrics collection and the Prometheus endpoint are disabled. It can be enabled by setting the environment variable `PROMETHEUS_ENABLED` to `true`. Once enabled, the metrics can be scraped at the following endpoint:
 
 ```
-[
-    {
-        "data": "100 main st buffalo ny",
-        "parsed": [
-            {
-                "label": "house_number",
-                "value": "100"
-            },
-            {
-                "label": "road",
-                "value": "main st"
-            },
-            {
-                "label": "city",
-                "value": "buffalo"
-            },
-            {
-                "label": "state",
-                "value": "ny"
-            }
-        ],
-        "type": "query"
-    },
-    {
-        "data": "100 main saint buffalo ny",
-        "parsed": [
-            {
-                "label": "house_number",
-                "value": "100"
-            },
-            {
-                "label": "road",
-                "value": "main"
-            },
-            {
-                "label": "city",
-                "value": "saint buffalo"
-            },
-            {
-                "label": "state",
-                "value": "ny"
-            }
-        ],
-        "type": "expansion"
-    }
-]
+http://<LISTEN_HOST>:<PROMETHEUS_PORT>/metrics
 ```
+
+The metrics endpoint exposes the default [Go metrics](https://github.com/prometheus/client_golang/blob/8179a560819f2c64ef6ade70e6ae4c73aecaca3c/prometheus/collectors/go_collector_latest.go#L133) as well as the following custom metrics of the service:
+
+- `libpostal_expand_reqs_total` - The total number of processed expand requests
+- `libpostal_expand_durations_historgram_ms` - Latency distributions of expand calls in milliseconds
+- `libpostal_parse_reqs_total` - The total number of processed parse requests
+- `libpostal_parse_durations_historgram_ms` - Latency distributions of parse calls in milliseconds
+- `libpostal_expandparse_reqs_total` - The total number of processed expandparse requests
+- `libpostal_expandparse_durations_historgram_ms` - Latency distributions of expandparse calls in milliseconds
