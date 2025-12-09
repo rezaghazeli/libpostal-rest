@@ -1,0 +1,15 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: libpostal-rest
+    ports:
+      - ${LISTEN_PORT:-8080}:${LISTEN_PORT:-8080}
+      - ${PROMETHEUS_PORT:-9090}:${PROMETHEUS_PORT:-9090}
+    environment:
+      - LISTEN_PORT=${LISTEN_PORT:-8080}
+      - PROMETHEUS_PORT=${PROMETHEUS_PORT:-9090}
+    volumes:
+      - ${LIBPOSTAL_DATA:-./data}:/data
+    restart: always

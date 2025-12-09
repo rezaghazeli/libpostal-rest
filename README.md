@@ -9,6 +9,41 @@ A RESTful API wrapper for [libpostal](https://github.com/openvenues/libpostal), 
 - **Batch Processing** – Process multiple addresses in a single API call.
 - **Updated Dependencies** – Brought up to date with newer Go and library versions.
 - **Parser Options** – Specify optional `language` and `country` hints for improved parsing accuracy.
+- **Docker Support** – Prebuilt images and Docker Compose setup for easy deployment.
+
+## 🐳 Docker (Quick Start)
+
+The easiest way to run the service is using the prebuilt Docker image.
+
+### Run with Prebuilt Image
+
+You need to mount a volume containing the `libpostal` data files.
+
+```bash
+docker run -p 8080:8080 -v ./data:/data rezaq/libpostal-rest:alpine
+```
+
+or for Senzing model: 
+
+```bash
+docker run -p 8080:8080 -e MODEL=senzing -v ./data:/data rezaq/libpostal-rest:alpine
+```
+
+### Run with Docker Compose
+
+For development or building from source, use Docker Compose.
+
+1. Clone the repository.
+2. Set the `LIBPOSTAL_DATA` environment variable (or rely on the default `./data`).
+3. Run the service.
+
+```bash
+# Option 1: Default (looks for ./data)
+docker compose up --build
+
+# Option 2: Custom data path
+LIBPOSTAL_DATA=/path/to/your/libpostal/data docker-compose up --build
+```
 
 ## Prerequisites
 
@@ -126,8 +161,10 @@ curl -X POST -H 'Content-Type: application/json' \
 
 ```json
 [
+  "100 main saint buffalo ny",
   "100 main saint buffalo new york",
-  "100 main street buffalo ny"
+  "100 main street buffalo ny",
+  "100 main street buffalo new york"
 ]
 ```
 

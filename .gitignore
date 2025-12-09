@@ -1,1 +1,8 @@
+# Data directory (contains large model files)
+data/
+
+#binary
 libpostal-rest
+
+# System files
+.DS_Store
